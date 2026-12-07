@@ -1,0 +1,7 @@
+{
+    "/qrprovider-service": {
+        "target": "https://iot.fewapos.com/",
+        "secure": false,
+        "changeOrigin": true
+    }
+}

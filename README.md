@@ -30,7 +30,7 @@ Once the server is running, open your browser and navigate to `http://localhost:
 
 ```bash
 npm run build
-npx http-server dist/qr-pay-sim/browser -p 4200
+npx http-server .\dist\fewa-qrpay-sim\browser\ -p 4200
 ```
 
 ## Code scaffolding
