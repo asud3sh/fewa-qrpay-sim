@@ -27,7 +27,6 @@
           </svg>
         </button>
       </div>
-      <!-- <p class="eyebrow">Scan &amp; Pay</p> -->
       <h2 class="hero-title">QR Scan &amp; Pay</h2>
       <button type="button" class="status-badge" (click)="openSettings()">
         <span class="status-indicator" [class.connected]="isEndpointConnected()"></span>
@@ -176,16 +175,12 @@
       @if (devDetailsOpen()) {
       <div class="dev-box">
         <div>
-          <span class="dev-lbl">Endpoint Status</span>
-          <code class="code-box">{{ statusLabel() }}</code>
+          <span class="dev-lbl">Endpoint URL</span>
+          <code class="code-box">{{ endpointUrl() || '(not configured)' }}</code>
         </div>
         <div>
           <span class="dev-lbl">POST JSON Payload</span>
           <pre class="code-box">{{ payloadJson() }}</pre>
-        </div>
-        <div>
-          <span class="dev-lbl">Last Request Log</span>
-          <pre class="code-box">{{ lastDevLog() }}</pre>
         </div>
       </div>
       }
@@ -215,27 +210,28 @@
     </footer>
   </main>
 
-  <!-- Settings Modal -->
+  <!-- Settings Modal — domain only -->
   @if (settingsOpen()) {
   <div class="backdrop" (click)="closeSettings()">
     <div class="modal" (click)="$event.stopPropagation()">
       <div class="modal-top">
-        <h3>UAT Endpoint Settings</h3>
+        <h3>UAT Endpoint Domain</h3>
         <button type="button" class="x-btn" (click)="closeSettings()">✕</button>
       </div>
 
-      <p class="modal-hint">
-        Set the target UAT URL that will receive <code>POST</code> requests with
-        <code>&#123;"amount", "tid"&#125;</code>.
-      </p>
 
-      <label class="field-label" for="endpoint-url">UAT POST URL</label>
-      <input id="endpoint-url" type="url" class="text-input" placeholder="https://uat.example.com/api/qr-pay"
-        [value]="draftUrl()" (input)="draftUrl.set($any($event.target).value)" />
+      <input id="endpoint-url" type="url" class="text-input" placeholder="iot.fewapos.com" [value]="draftDomain()"
+        (input)="draftDomain.set($any($event.target).value)" />
+
+      @if (draftFullUrl()) {
+      <p class="modal-hint">
+        <code>{{ draftFullUrl() }}</code>
+      </p>
+      }
 
       <div class="modal-btns">
         <button type="button" class="btn-cancel" (click)="closeSettings()">Cancel</button>
-        <button type="button" class="btn-save" (click)="saveEndpoint()">Save</button>
+        <button type="button" class="btn-save" (click)="saveDomain()">Save</button>
       </div>
     </div>
   </div>

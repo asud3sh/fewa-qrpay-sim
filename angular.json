@@ -63,8 +63,7 @@
               "buildTarget": "fewa-qrpay-sim:build:production"
             },
             "development": {
-              "buildTarget": "fewa-qrpay-sim:build:development",
-              "proxyConfig": "proxy.conf.json"
+              "buildTarget": "fewa-qrpay-sim:build:development"
             }
           },
           "defaultConfiguration": "development"

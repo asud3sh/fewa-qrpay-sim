@@ -9,12 +9,17 @@ import {
 import jsQR from 'jsqr';
 import { decodeQrStringFromImageFile, extractTidFromRawQr } from './qr-decoder.util';
 
-const STORAGE_KEY_UAT_URL = 'fewa_qrpay_uat_url';
+const STORAGE_KEY_DOMAIN = 'fewa_qrpay_domain';
+const LEGACY_STORAGE_KEY_UAT_URL = 'fewa_qrpay_uat_url';
 const REQUEST_TIMEOUT_MS = 15000;
 
-/** Host + path prefix the dev-server proxy is configured for (see proxy.conf.json). */
-const PROXY_HOST = 'rtos-qr-uat.imark.com.np';
-const PROXY_PREFIX = '/qrprovider-service/';
+/**
+ * Fixed API path appended to whatever domain the user configures in Settings.
+ * Change this constant to point the app at a different endpoint, e.g.:
+ *   '/qrprovider-service/api/fonepay-qr/notify-client'
+ *   '/qrprovider-service/api/nepalpay-qr/external-dynamic-qr'
+ */
+const API_PATH = '/qrprovider-service/api/fonepay-qr/notify-client';
 
 export interface PaymentPayload {
   amount: string;
@@ -31,6 +36,30 @@ export interface ReceiptRecord {
   serverResponse: string;
 }
 
+/** Loads the stored domain, migrating the old full-URL key if present. */
+function loadStoredDomain(): string {
+  const current = localStorage.getItem(STORAGE_KEY_DOMAIN);
+  if (current) {
+    try {
+      return new URL(current).origin;
+    } catch {
+      return '';
+    }
+  }
+  const legacy = localStorage.getItem(LEGACY_STORAGE_KEY_UAT_URL);
+  if (legacy) {
+    try {
+      const origin = new URL(legacy).origin;
+      localStorage.setItem(STORAGE_KEY_DOMAIN, origin);
+      localStorage.removeItem(LEGACY_STORAGE_KEY_UAT_URL);
+      return origin;
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -41,9 +70,12 @@ export class App implements OnDestroy {
   @ViewChild('videoEl') videoRef?: ElementRef<HTMLVideoElement>;
   @ViewChild('fileInputEl') fileInputRef?: ElementRef<HTMLInputElement>;
 
-  // Endpoint state (persisted in localStorage, never displayed verbatim on status pill)
-  readonly uatUrl = signal<string>(localStorage.getItem(STORAGE_KEY_UAT_URL) ?? '');
-  readonly draftUrl = signal<string>(this.uatUrl());
+  // Exposed to the template so the hint can show the path being used.
+  readonly apiPath = API_PATH;
+
+  // Endpoint state — only the origin is user-configurable.
+  readonly domain = signal<string>(loadStoredDomain());
+  readonly draftDomain = signal<string>(this.domain());
 
   // Form & payment state
   readonly amountInput = signal<string>('');
@@ -65,7 +97,7 @@ export class App implements OnDestroy {
   readonly presetAmounts = [100, 500, 1000, 5000];
 
   readonly isEndpointConnected = computed(() => {
-    const raw = this.uatUrl().trim();
+    const raw = this.domain().trim();
     if (!raw) return false;
     try {
       const parsed = new URL(raw);
@@ -76,8 +108,29 @@ export class App implements OnDestroy {
   });
 
   readonly statusLabel = computed(() =>
-    this.isEndpointConnected() ? 'Endpoint connected' : 'No endpoint configured'
+    this.isEndpointConnected() ? 'Domain configured' : 'No domain configured'
   );
+
+  /** Full URL the app will POST to: `${domain}${API_PATH}`. */
+  readonly endpointUrl = computed<string>(() => {
+    if (!this.isEndpointConnected()) return '';
+    return this.domain().trim() + API_PATH;
+  });
+
+  /** Preview of the URL that would be used with the current draft input. */
+  readonly draftFullUrl = computed<string>(() => {
+    const raw = this.draftDomain().trim();
+    if (!raw) return '';
+    let candidate = raw;
+    if (!/^https?:\/\//i.test(candidate)) {
+      candidate = 'https://' + candidate;
+    }
+    try {
+      return new URL(candidate).origin + API_PATH;
+    } catch {
+      return '';
+    }
+  });
 
   readonly hasTerminal = computed(() => this.tid().trim().length > 0);
 
@@ -154,7 +207,7 @@ export class App implements OnDestroy {
   // --- Settings Modal ---
 
   openSettings(): void {
-    this.draftUrl.set(this.uatUrl());
+    this.draftDomain.set(this.domain());
     this.settingsOpen.set(true);
   }
 
@@ -162,28 +215,44 @@ export class App implements OnDestroy {
     this.settingsOpen.set(false);
   }
 
-  saveEndpoint(): void {
-    const candidate = this.draftUrl().trim();
+  saveDomain(): void {
+    const candidate = this.draftDomain().trim();
+
     if (!candidate) {
-      this.uatUrl.set('');
-      localStorage.removeItem(STORAGE_KEY_UAT_URL);
+      this.domain.set('');
+      localStorage.removeItem(STORAGE_KEY_DOMAIN);
       this.settingsOpen.set(false);
-      this.showNotice('ok', 'Endpoint cleared.');
+      this.showNotice('ok', 'Domain cleared.');
       return;
     }
 
+    // Auto-prepend https:// when the user omits the protocol.
+    let normalized = candidate;
+    if (!/^https?:\/\//i.test(normalized)) {
+      normalized = 'https://' + normalized;
+    }
+
     try {
-      const parsed = new URL(candidate);
+      const parsed = new URL(normalized);
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         this.showNotice('err', 'URL must start with http:// or https://');
         return;
       }
-      this.uatUrl.set(parsed.toString());
-      localStorage.setItem(STORAGE_KEY_UAT_URL, parsed.toString());
+
+      const origin = parsed.origin;
+      this.domain.set(origin);
+      localStorage.setItem(STORAGE_KEY_DOMAIN, origin);
       this.settingsOpen.set(false);
-      this.showNotice('ok', 'Endpoint connected.');
+
+      const hadPath = parsed.pathname && parsed.pathname !== '/';
+      this.showNotice(
+        'ok',
+        hadPath
+          ? `Saved ${origin} (path ignored; app uses ${API_PATH}).`
+          : `Domain saved: ${origin}`
+      );
     } catch {
-      this.showNotice('err', 'Please enter a valid URL.');
+      this.showNotice('err', 'Please enter a valid domain, e.g. https://iot.fewapos.com');
     }
   }
 
@@ -284,42 +353,16 @@ export class App implements OnDestroy {
 
   // --- POST Request Execution ---
 
-  /**
-   * Returns the URL the browser should actually fetch.
-   *
-   * In dev (`ng serve` with the proxy active — see proxy.conf.json) this returns a
-   * RELATIVE path so the request goes through the Vite dev-server proxy and the
-   * upstream UAT server never sees a cross-origin request. That's what bypasses
-   * the CORS wall on localhost.
-   *
-   * Anywhere else (ng build, deployed to another host, non-matching host/path),
-   * it falls back to the configured absolute URL. That will only succeed if the
-   * UAT backend is sending the right Access-Control-Allow-* headers.
-   */
-  private resolveFetchUrl(): string {
-    const endpoint = this.uatUrl().trim();
-    try {
-      const u = new URL(endpoint);
-      if (u.host === PROXY_HOST && u.pathname.startsWith(PROXY_PREFIX)) {
-        return u.pathname + u.search;
-      }
-    } catch {
-      /* not absolute — fall through to endpoint as-is */
-    }
-    return endpoint;
-  }
-
   async submitPayment(): Promise<void> {
     if (!this.isEndpointConnected()) {
       this.openSettings();
-      this.showNotice('err', 'Configure a valid UAT endpoint URL first.');
+      this.showNotice('err', 'Configure a valid UAT domain first.');
       return;
     }
 
     if (!this.canSubmit()) return;
 
-    const endpoint = this.uatUrl().trim();      // shown in receipt / dev log
-    const fetchUrl = this.resolveFetchUrl();    // actually fetched (proxy in dev)
+    const endpoint = this.endpointUrl();
     const body = this.payload();
     const amountLabel = `NPR ${this.amountInput().trim()}`;
     const timeLabel = this.formatTimestamp(new Date());
@@ -331,7 +374,10 @@ export class App implements OnDestroy {
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(fetchUrl, {
+      // Note: cross-origin POST with JSON content-type triggers a CORS
+      // preflight (OPTIONS). The backend must reply with the appropriate
+      // Access-Control-Allow-* headers or the browser will block the call.
+      const response = await fetch(endpoint, {
         method: 'POST',
         mode: 'cors',
         cache: 'no-store',
@@ -359,7 +405,8 @@ export class App implements OnDestroy {
         {
           method: 'POST',
           url: endpoint,
-          requestUrl: fetchUrl,
+          domain: this.domain(),
+          path: API_PATH,
           httpStatus: response.status,
           statusText: response.statusText,
           sentPayload: body,
@@ -391,7 +438,8 @@ export class App implements OnDestroy {
         {
           method: 'POST',
           url: endpoint,
-          requestUrl: fetchUrl,
+          domain: this.domain(),
+          path: API_PATH,
           httpStatus: 0,
           sentPayload: body,
           error: reason,
